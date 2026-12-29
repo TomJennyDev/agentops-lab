@@ -10,7 +10,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 
 from research_assistant.agent import tools
-from research_assistant.agent.agent import build_agent
+from research_assistant.agent.agent import RunContext, build_agent
 
 
 class FakeModel(GenericFakeChatModel):
@@ -22,7 +22,8 @@ class FakeModel(GenericFakeChatModel):
 
 def run(script: list[AIMessage], question: str) -> list:
     agent = build_agent(SETTINGS, model=FakeModel(messages=iter(script)))
-    return agent.invoke({"messages": [{"role": "user", "content": question}]})["messages"]
+    return agent.invoke({"messages": [{"role": "user", "content": question}]},
+                        context=RunContext("You are a research assistant."))["messages"]
 
 
 def call(name: str, args: dict, call_id: str = "call_1") -> AIMessage:
@@ -65,6 +66,7 @@ def test_search_failure_is_returned_to_the_model(monkeypatch):
                    "Latest EV battery news?")
     result = next(m for m in messages if isinstance(m, ToolMessage))
     assert "search failed" in result.content  # the run goes on; the model can tell the user
+    assert result.status == "error"           # Session 06: the trace, the log and the metric see the failure
     assert messages[-1].text == "Search is unavailable right now."
 
 

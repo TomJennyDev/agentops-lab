@@ -11,8 +11,9 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import ValidationError
 
-from research_assistant.agent.agent import build_agent
+from research_assistant.agent.agent import RunContext, build_agent, load_prompt
 from research_assistant.core.config import Settings
+from research_assistant.core.langfuse import init_langfuse
 
 pytestmark = pytest.mark.live
 
@@ -23,12 +24,16 @@ def agent():
         settings = Settings()  # reads OPENAI_API_KEY, TAVILY_API_KEY and MODEL from the environment or .env
     except ValidationError:
         pytest.skip("live tests need OPENAI_API_KEY and TAVILY_API_KEY (in .env or the environment)")
-    return build_agent(settings)
+    if not settings.langfuse_public_key.get_secret_value():
+        pytest.skip("live tests need the Langfuse keys: the prompt comes from Langfuse (Session 06)")
+    init_langfuse(settings)
+    return build_agent(settings), RunContext(load_prompt(settings).prompt)
 
 
 def ask(agent, question: str) -> dict:
     started = time.monotonic()
-    messages = agent.invoke({"messages": [{"role": "user", "content": question}]})["messages"]
+    graph, context = agent
+    messages = graph.invoke({"messages": [{"role": "user", "content": question}]}, context=context)["messages"]
     return {"answer": messages[-1].text, "seconds": time.monotonic() - started,
             "tools": [m.name for m in messages if isinstance(m, ToolMessage)],
             "model_calls": sum(isinstance(m, AIMessage) for m in messages)}

@@ -1,6 +1,7 @@
 # Live smoke test: the real model and Tavily answer two fixed questions (tests_live/), every night and on demand.
 # Not on pull requests: it costs tokens, its result can vary from run to run, and pull requests from forks get no
-# secrets. Needs repository secrets OPENAI_API_KEY and TAVILY_API_KEY (a key of a project with a spend limit).
+# secrets. Needs repository secrets OPENAI_API_KEY, TAVILY_API_KEY and the Langfuse keys, and the variable
+# LANGFUSE_BASE_URL (a key of a project with a spend limit).
 name: live-smoke
 on:
   schedule:
@@ -17,10 +18,13 @@ jobs:
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}  # Session 06: the prompt comes from Langfuse
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
     steps:
       - name: Stop if the secrets are missing
-        if: env.OPENAI_API_KEY == '' || env.TAVILY_API_KEY == ''
-        run: echo "::error::Add OPENAI_API_KEY and TAVILY_API_KEY as repository secrets" && exit 1
+        if: env.OPENAI_API_KEY == '' || env.TAVILY_API_KEY == '' || env.LANGFUSE_SECRET_KEY == ''
+        run: echo "::error::Add OPENAI_API_KEY, TAVILY_API_KEY, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY as repository secrets" && exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false

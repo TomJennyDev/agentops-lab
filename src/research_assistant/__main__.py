@@ -27,9 +27,11 @@ def main() -> None:
         print(json.dumps(settings.model_dump(mode="json"), indent=2))  # SecretStr prints as "**********"
     elif args.question:
         from research_assistant.agent.agent import ask
+        from research_assistant.core.langfuse import init_langfuse
+        init_langfuse(settings)  # the prompt comes from Langfuse; the run is traced (environment development)
         result = ask(args.question, settings)
         print(result["answer"])
-        print(f"\n[{settings.app_env}] model={result['served_model']} {result['metrics']}")
+        print(f"\n[{settings.app_env}] model={result['served_model']} prompt={result['prompt']} {result['metrics']}")
     else:
         parser.print_help()
 

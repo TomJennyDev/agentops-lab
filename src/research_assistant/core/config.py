@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from psycopg.conninfo import make_conninfo
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # src/research_assistant/core/config.py -> the session folder. `.env` is found from there, so the server
@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     model: str = "openai:gpt-6-luna"  # listed as a snapshot on the model page (no dated variant)
     max_search_results: int = 3
     log_level: str = "INFO"
+    log_format: Literal["text", "json"] = "text"  # Session 06: json in Compose and on Cloud Run
     # USD per 1M tokens for gpt-6-luna, https://developers.openai.com/api/docs/models/gpt-6-luna
     price_input_per_mtok: float = 0.10
     price_output_per_mtok: float = 0.50
@@ -54,6 +55,29 @@ class Settings(BaseSettings):
     max_users: int = 20                    # accounts that can exist; sign-up answers 403 after that
     runs_per_user_per_day: int = 10        # a run is several model and search calls: this caps one user
     runs_per_day: int = 30                 # all users together (UTC day): 30 runs x ~3 searches stays near Tavily free 1,000/month
+
+    # ── Langfuse (new in Session 06): traces of the agent, and the prompt ──
+    # Empty keys: no tracing and no prompt (the tests). The service refuses to start without its prompt.
+    langfuse_public_key: SecretStr = SecretStr("")
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: str = "https://cloud.langfuse.com"  # EU region; US: https://us.cloud.langfuse.com
+    langfuse_tracing_environment: str = "development"      # the environment written on every trace and metric
+    # The service runs the prompt version that carries this label in Langfuse Prompt Management. Moving the label
+    # (promote, roll back) changes the prompt of the running service within PROMPT_CACHE_TTL_S.
+    prompt_name: str = "research-assistant"
+    prompt_label: str = "production"
+    prompt_cache_ttl_s: int = 60  # the SDK serves the cached prompt and refreshes it in the background
+
+    # ── OpenTelemetry (new in Session 06) ──
+    otel_exporter_otlp_endpoint: str = ""  # Compose: http://lgtm:4318. Empty: no metrics, logs or spans to Grafana
+    gcp_project: str = ""                  # Cloud Run: links each JSON log line to the request log of its trace
+    incident: int = Field(default=0, ge=0, le=3)  # Challenge 5: a broken dependency on purpose
+
+    @model_validator(mode="after")
+    def no_incident_in_prod(self):
+        if self.incident and self.app_env == "prod":
+            raise ValueError("INCIDENT is for the class only: it must be 0 when APP_ENV=prod")
+        return self
 
     @property
     def db_url(self) -> str:

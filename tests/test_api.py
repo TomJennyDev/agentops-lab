@@ -27,7 +27,7 @@ def test_health_and_ready(client):
 
 
 def test_version_is_public_and_shows_the_commit(client, monkeypatch):
-    assert client.get("/version").json() == {"version": "0.5.0", "git_sha": None}  # no token needed
+    assert client.get("/version").json() == {"version": "0.6.0", "git_sha": None}  # no token needed
     monkeypatch.setenv("GIT_SHA", "a1b2c3d4e5f6")
     with TestClient(app) as c:  # the lifespan reads GIT_SHA once at start-up, like a new Cloud Run revision
         assert c.get("/version").json()["git_sha"] == "a1b2c3d4e5f6"
@@ -41,8 +41,9 @@ def test_ready_is_503_while_draining(client):
 
 def test_info_comes_from_the_release(client, alice):
     info = client.get("/v1/info", headers=alice).json()
-    assert info["version"] == "0.5.0" and info["model"].startswith("openai:") and len(info["prompt_sha256"]) == 12
+    assert info["version"] == "0.6.0" and info["model"].startswith("openai:")
     assert info["revision"] is None  # K_REVISION is set only on Cloud Run
+    assert info["prompt"] == "research-assistant v1"
     assert info["git_sha"] is None  # GIT_SHA is set only by the deploy workflow
 
 
