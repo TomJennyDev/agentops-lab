@@ -76,9 +76,10 @@ function agentTurn() {
   const answer = el("div", "typing");
   turn.append(activity, answer);
   conversation.append(turn);
-  let tools = 0, text = "";
+  let tools = 0, text = "", meta = {};
   summary.textContent = "Working…";
   return {
+    metadata(m) { meta = m; },  // Session 06: the prompt version and the Langfuse trace of this run
     step(kind, detail) {
       const li = el("li"); li.append(el("span", "kind", kind), detail); steps.append(li);
       if (kind === "tool_call") tools += 1;
@@ -89,7 +90,7 @@ function agentTurn() {
       answer.className = ""; answer.innerHTML = markdown(d.answer || text);
       summary.textContent = `Done · ${tools} tool call${tools === 1 ? "" : "s"} · ${d.seconds} s`;
       turn.append(el("div", "stats", `${d.model_calls} model calls · ${d.input_tokens.toLocaleString()} input / ` +
-        `${d.output_tokens.toLocaleString()} output tokens`));
+        `${d.output_tokens.toLocaleString()} output tokens` + (meta.prompt ? ` · ${meta.prompt} · trace ${meta.trace_id.slice(0, 8)}` : "")));
       if (!tools) activity.remove();
       scroll();
     },
@@ -153,7 +154,8 @@ async function send(text) {
     }
     const res = await api(`/v1/sessions/${state.sessionId}/runs`, { method: "POST", body: JSON.stringify({ message: text }) });
     for await (const { event, data } of sseEvents(res)) {
-      if (event === "token") turn.token(data.text);
+      if (event === "metadata") turn.metadata(data);
+      else if (event === "token") turn.token(data.text);
       else if (event === "tool_call") turn.step("tool_call", `${data.name}(${JSON.stringify(data.args).slice(0, 90)})`);
       else if (event === "tool_result") turn.step("tool_result", `${data.name} → ${data.status}`);
       else if (event === "done") turn.done(data);
@@ -226,7 +228,7 @@ async function enter(token) {
   sessionStorage.setItem("token", token);
   $("signin").hidden = true; $("app").hidden = false;
   $("greeting").textContent = `Hello, ${me.name}`;
-  getJSON("/v1/info").then((i) => { $("info").textContent = [`v${i.version}`, i.model, i.revision, i.git_sha && i.git_sha.slice(0, 7)].filter(Boolean).join(" · "); });
+  getJSON("/v1/info").then((i) => { $("info").textContent = [`v${i.version}`, i.model, i.prompt, i.revision, i.git_sha && i.git_sha.slice(0, 7)].filter(Boolean).join(" · "); });
   const fromUrl = new URLSearchParams(location.hash.slice(1)).get("session");
   if (fromUrl) await openSession(fromUrl).catch(() => newSession()); else newSession();
 }

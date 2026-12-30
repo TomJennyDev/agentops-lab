@@ -8,7 +8,7 @@ class Info(BaseModel):
     version: str
     app_env: str
     model: str
-    prompt_sha256: str
+    prompt: str  # Session 06: the prompt version the label points to at start-up, e.g. "research-assistant v1"
     revision: str | None = None  # Session 04: the Cloud Run revision serving this request (env K_REVISION)
     git_sha: str | None = None  # Session 05: the commit the image was built from (env GIT_SHA, set by deploy.yml)
 

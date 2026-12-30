@@ -1,4 +1,4 @@
-"""Offline API tests: no API key, no network, no model call.
+"""Offline API tests: no API key, no network, no model call, nothing sent to Langfuse.
 
 Placeholder keys let Settings load (a real environment variable wins over .env, so the real keys are never used);
 the real agent is replaced by FakeAgent through app.dependency_overrides.
@@ -6,12 +6,19 @@ the real agent is replaced by FakeAgent through app.dependency_overrides.
 import os
 
 os.environ.update(OPENAI_API_KEY="test-key", TAVILY_API_KEY="test-key", CORS_ORIGINS="[]", INVITE_CODE="",
-                  MAX_USERS="3", RUNS_PER_USER_PER_DAY="2", RUNS_PER_DAY="3")  # small limits: the tests reach them
+                  MAX_USERS="3", RUNS_PER_USER_PER_DAY="2", RUNS_PER_DAY="3",  # small limits: the tests reach them
+                  LANGFUSE_PUBLIC_KEY="", LANGFUSE_SECRET_KEY="")  # tracing off
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage  # noqa: E402
 
+from langfuse.api import TextPrompt  # noqa: E402
+from langfuse.model import TextPromptClient  # noqa: E402
+
+import research_assistant.agent.agent  # noqa: E402
+import research_assistant.api.main  # noqa: E402
+import research_assistant.api.routers.runs  # noqa: E402
 from research_assistant.api.deps import get_agent  # noqa: E402
 from research_assistant.api.main import app  # noqa: E402
 from research_assistant.core.config import get_settings  # noqa: E402
@@ -27,13 +34,25 @@ def sign_up(client, username: str, password: str = "correct horse") -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+PROMPT = TextPromptClient(TextPrompt(name="research-assistant", version=1, prompt="You are a research assistant.",
+                                     labels=["production"], tags=[], config={}, type="text"))
+
+
+@pytest.fixture(autouse=True)
+def langfuse_prompt(monkeypatch):
+    """The prompt the label points to, without calling Langfuse."""
+    for module in (research_assistant.agent.agent, research_assistant.api.main, research_assistant.api.routers.runs):
+        monkeypatch.setattr(module, "load_prompt", lambda settings: PROMPT)
+
+
 class FakeAgent:
     """Replays the stream shape of the real agent: model asks for a tool, the tool answers, the model answers."""
 
     def __init__(self):
         self.history: dict[str, list] = {}
 
-    async def astream(self, payload, config, stream_mode):
+    async def astream(self, payload, config, context, stream_mode):
+        assert context.system_prompt == PROMPT.prompt  # the run gets the text of the labelled version
         call = {"id": "call_1", "name": "calculate", "args": {"expression": "12000 / 2.5"}}
         yield "updates", {"model": {"messages": [AIMessage("", tool_calls=[call],
                                                            usage_metadata={"input_tokens": 500, "output_tokens": 20,

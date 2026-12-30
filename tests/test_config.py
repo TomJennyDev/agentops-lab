@@ -2,7 +2,6 @@
 import pytest
 from pydantic import ValidationError
 
-from research_assistant.agent.agent import load_prompt
 from research_assistant.core.config import Settings
 
 
@@ -32,8 +31,14 @@ def test_model_is_a_pinned_snapshot():
     assert model in PINNED_SNAPSHOTS  # not an alias such as "gpt-5.4-mini"
 
 
-def test_prompt_file_is_packaged():
-    assert "research assistant" in load_prompt()
+def test_prompt_comes_from_the_production_label():
+    settings = Settings(_env_file=None, openai_api_key="k", tavily_api_key="k")
+    assert (settings.prompt_name, settings.prompt_label) == ("research-assistant", "production")
+
+
+def test_incidents_are_refused_in_production():
+    with pytest.raises(ValidationError, match="INCIDENT"):
+        Settings(_env_file=None, openai_api_key="k", tavily_api_key="k", app_env="prod", incident=1)
 
 
 def test_checkpointer_defaults_to_memory_and_rejects_typos():
@@ -54,3 +59,8 @@ def test_db_tls_mode_is_passed_to_the_driver():
     local = Settings(_env_file=None, openai_api_key="k", tavily_api_key="k")
     cloud = Settings(_env_file=None, openai_api_key="k", tavily_api_key="k", db_sslmode="require")
     assert "sslmode=prefer" in local.db_url and "sslmode=require" in cloud.db_url  # Cloud Run sets DB_SSLMODE=require
+
+
+def test_incident_is_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("INCIDENT", "2")  # compose.yaml passes a string
+    assert Settings(_env_file=None, openai_api_key="k", tavily_api_key="k").incident == 2

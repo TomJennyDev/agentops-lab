@@ -2,7 +2,7 @@
 
 Run:  uv run fastapi dev      development: auto-reload, binds 127.0.0.1
       uv run fastapi run      serving: no reload, binds 0.0.0.0 (entrypoint set in pyproject.toml)
-      docker run --env-file .env -p 8000:8000 agent-api:0.5.0     one container, in-memory checkpointer
+      docker run --env-file .env -p 8000:8000 agent-api:0.6.0     one container, in-memory checkpointer
       docker compose up -d --build                                 with Postgres (CHECKPOINTER=postgres)
       gcloud run deploy agent-api --image=…                        Cloud Run (README, Session 04)
 """
@@ -21,16 +21,19 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from opentelemetry import metrics, trace
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
 
-from research_assistant.agent.agent import build_agent, prompt_sha256
+from research_assistant.agent.agent import build_agent, load_prompt, prompt_label
 from research_assistant.api.deps import get_current_user
 from research_assistant.api.errors import add_error_handlers, problem_response
 from research_assistant.api.routers import auth, health, info, runs, sessions
 from research_assistant.core.config import PROJECT_DIR, get_settings
+from research_assistant.core.langfuse import init_langfuse
 from research_assistant.core.logging import request_id_var, setup_logging, user_id_var
+from research_assistant.core.telemetry import setup_telemetry
 from research_assistant.schemas import Info
 from research_assistant.services.accounts import MemoryAccounts, PostgresAccounts
 from research_assistant.services.sessions import MemorySessionStore, PostgresSessionStore
@@ -42,13 +45,15 @@ settings = get_settings()  # read once at import: the middleware below needs the
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once: everything before `yield` at start-up, everything after it at shutdown."""
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.log_format, settings.gcp_project, otel_log_handler)
     started = time.perf_counter()
     if not settings.jwt_secret.get_secret_value():
         if settings.app_env == "prod":  # every instance must sign with the same secret: it comes from Secret Manager
             raise RuntimeError("JWT_SECRET is required when APP_ENV=prod")
         settings.jwt_secret = SecretStr(secrets.token_hex(32))  # dev: sign-ins end when the process restarts
         logger.warning("JWT_SECRET not set: using a random secret for this process")
+    langfuse = init_langfuse(settings)  # Session 06: traces and prompt; uses the TracerProvider of setup_telemetry
+    prompt = load_prompt(settings)  # stop at start-up if the label does not exist (never run an unknown prompt)
     pool = None
     if settings.checkpointer == "postgres":
         # One pool for the checkpointer and the session table. autocommit + dict_row: required by AsyncPostgresSaver.
@@ -64,27 +69,32 @@ async def lifespan(app: FastAPI):
     await sessions.setup()
     await accounts.setup()
     app.state.pool = pool  # /ready runs SELECT 1 on it
-    app.state.agent = build_agent(settings, checkpointer)  # one model client and graph for every request
+    app.state.agent = build_agent(settings, checkpointer)  # one graph; the prompt is read per run
     app.state.sessions = sessions
     app.state.accounts = accounts
     app.state.info = Info(service="research-assistant", version=version("research-assistant"),
-                          app_env=settings.app_env, model=settings.model, prompt_sha256=prompt_sha256(),
+                          app_env=settings.app_env, model=settings.model, prompt=prompt_label(prompt),
                           revision=os.environ.get("K_REVISION"),  # set by Cloud Run; None when run locally
                           git_sha=os.environ.get("GIT_SHA"))  # Session 05: set by the deploy workflow
     app.state.accepting = True
-    logger.info("agent ready in %.0f ms: model=%s prompt_sha256=%s checkpointer=%s git_sha=%s",
-                (time.perf_counter() - started) * 1000, settings.model, app.state.info.prompt_sha256,
+    logger.info("agent ready in %.0f ms: model=%s prompt=%s checkpointer=%s git_sha=%s",
+                (time.perf_counter() - started) * 1000, settings.model, app.state.info.prompt,
                 settings.checkpointer, app.state.info.git_sha)
     yield
     app.state.accepting = False  # /ready answers 503 while the last requests finish
     if pool is not None:
         await pool.close()
+    langfuse.shutdown()  # send the last traces before the process exits
+    trace.get_tracer_provider().force_flush()
+    metrics.get_meter_provider().force_flush()
     logger.info("shutdown complete: checkpointer=%s", settings.checkpointer)
 
 
 app = FastAPI(title="Research Assistant API", version=version("research-assistant"), lifespan=lifespan,
               description="The research agent as an HTTP service: one session per conversation, each run streamed "
                           "as Server-Sent Events.")
+
+otel_log_handler = setup_telemetry(app, settings)  # Session 06: before the first request, once per process
 
 REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # a client-sent id is reused only if it is safe to log
 
@@ -108,7 +118,9 @@ async def request_context(request: Request, call_next):
     response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                              "Referrer-Policy": "same-origin"})
     user_id_var.set(getattr(request.state, "user_id", "-"))  # set by get_current_user, if the route needed a token
-    logger.info("%s %s -> %d (%.0f ms)", request.method, request.url.path, response.status_code, ms)
+    logger.info("%s %s -> %d (%.0f ms)", request.method, request.url.path, response.status_code, ms,
+                extra={"event": "http.request", "method": request.method, "path": request.url.path,
+                       "status": response.status_code, "ms": round(ms)})
     return response
 
 

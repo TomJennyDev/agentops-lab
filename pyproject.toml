@@ -1,7 +1,7 @@
 [project]
 name = "research-assistant"
-version = "0.5.0"  # minor bump: CI/CD with GitHub Actions, /v1/info reports the git commit
-description = "AgentOps Session 05: the Session 04 service, tested and deployed to Cloud Run by GitHub Actions"
+version = "0.6.0"  # minor bump: JSON logs, traces, metrics; the prompt comes from Langfuse
+description = "AgentOps Session 06: the Session 05 service with logs, metrics and traces that share one trace id"
 readme = "README.md"
 requires-python = "==3.12.*"
 # Exact pins (==): the app is tested with these versions; uv.lock pins every sub-dependency too.
@@ -20,6 +20,11 @@ dependencies = [
     # ── new in Session 04: accounts for a public URL (same pins as Agent Engineering Session 09) ──
     "pyjwt==2.15.1",          # sign and verify the access tokens (JWT)
     "pwdlib[argon2]==0.3.1",  # hash passwords with Argon2
+    # ── new in Session 06: observability (OpenTelemetry versions: the ones langfuse 5.2.0 resolves to) ──
+    "langfuse==5.2.0",                                 # traces of the agent, prompt management
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",  # sends spans, metrics and logs over OTLP/HTTP
+    "opentelemetry-instrumentation-fastapi==0.66b2",   # one span per HTTP request, HTTP metrics
+    "opentelemetry-instrumentation-logging==0.66b2",   # hands Python log records to OpenTelemetry
 ]
 
 [project.scripts]

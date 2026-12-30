@@ -35,14 +35,17 @@ def to_events(mode: str, chunk) -> list[tuple[str, dict]]:
     return events
 
 
-async def stream_run(agent, message: str, session_id: str) -> AsyncIterator[tuple[str, dict]]:
-    """Run the agent on one session and yield its events, then a `done` event with what the run used."""
+async def stream_run(agent, message: str, session_id: str, context=None, callbacks: list | None = None
+                     ) -> AsyncIterator[tuple[str, dict]]:
+    """Run the agent on one session and yield its events, then a `done` event with what the run used.
+    Session 06: `context` carries the prompt of this run; `callbacks` is the Langfuse handler (every model and
+    tool call becomes an observation of the run's trace)."""
     started = time.monotonic()
-    config = {"configurable": {"thread_id": session_id}, "recursion_limit": 20}
+    config = {"configurable": {"thread_id": session_id}, "recursion_limit": 20, "callbacks": callbacks or []}
     usage = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0}
-    answer = ""
+    answer, tools = "", []
     async for mode, chunk in agent.astream({"messages": [{"role": "user", "content": message}]}, config,
-                                           stream_mode=["updates", "messages"]):
+                                           context=context, stream_mode=["updates", "messages"]):
         if mode == "updates":
             for m in (chunk.get("model") or {}).get("messages", []):
                 if isinstance(m, AIMessage):  # one per model call; tokens reported by the provider
@@ -51,8 +54,11 @@ async def stream_run(agent, message: str, session_id: str) -> AsyncIterator[tupl
                     usage["output_tokens"] += (m.usage_metadata or {}).get("output_tokens", 0)
                     answer = m.text
         for event in to_events(mode, chunk):
+            if event[0] == "tool_call":
+                tools.append(event[1]["name"])
             yield event
-    yield "done", {"status": "completed", "answer": answer, "seconds": round(time.monotonic() - started, 1), **usage}
+    yield "done", {"status": "completed", "answer": answer, "tools": tools,
+                   "seconds": round(time.monotonic() - started, 1), **usage}
 
 
 async def session_messages(agent, session_id: str) -> list[dict]:
