@@ -1,6 +1,6 @@
 # Challenge 5 · Incident drill
 
-> ⏱ 15 min + 5 min live-code · [← back to the README](../README.md)
+> ⏱ 15 min + 5 min live-code · [← back to the README](../../README.md)
 
 Three teams, three incidents. Users complain, but every request returned HTTP 200. Find the cause with the dashboard,
 the logs and the traces only: **do not open `agent/incidents.py`**.

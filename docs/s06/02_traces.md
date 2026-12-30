@@ -1,6 +1,6 @@
 # Challenge 2 · One trace, two views
 
-> ⏱ 12 min + 5 min live-code · [← back to the README](../README.md)
+> ⏱ 12 min + 5 min live-code · [← back to the README](../../README.md)
 
 ## 2.1 In Langfuse
 
@@ -29,7 +29,7 @@ Then **Explore → Loki**: `{service_name="research-assistant"} | event="run.com
 
 ## 2.3 Why the ids match
 
-[`core/telemetry.py`](../src/research_assistant/core/telemetry.py) creates **one** `TracerProvider`. It has two
+[`core/telemetry.py`](../../src/research_assistant/core/telemetry.py) creates **one** `TracerProvider`. It has two
 exporters: OTLP to the Grafana stack, which gets every span, and Langfuse, which keeps only the agent's spans by default.
 The log formatter reads the id of the active span.
 

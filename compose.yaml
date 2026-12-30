@@ -3,7 +3,7 @@
 services:
   agent-api:
     build: .
-    image: agent-api:0.6.0
+    image: agent-api:0.8.0
     env_file: .env           # keys and settings, given to the container at start (never built into the image)
     environment:
       DB_HOST: postgres      # the service name, resolved by Compose DNS (not localhost)
@@ -36,6 +36,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql   # postgres:18 keeps its data under this path
+      - ./gateway/initdb:/docker-entrypoint-initdb.d:ro   # Session 08: creates the gateway's database (new volume only)
     healthcheck:           # what "postgres is healthy" means
       test: pg_isready -U agent
       interval: 5s
@@ -52,6 +53,27 @@ services:
       - ./observability/dashboard.json:/otel-lgtm/research-assistant.json:ro
       - ./observability/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/research-assistant.yaml:ro
       - ./observability/alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/research-assistant.yaml:ro
+
+  # ── Session 08: the AI gateway (LiteLLM proxy): models, fallbacks and keys are set in its admin UI ──
+  # Pinned by version AND digest: litellm 1.82.7/1.82.8 (03/2026) and 1.107.0 (10/2026, Docker images included) were
+  # published with credential-stealing code. Read https://github.com/BerriAI/litellm/security/advisories before a bump.
+  gateway:
+    image: ghcr.io/berriai/litellm:v1.112.3@sha256:316c6ca078b508527a05db43293262aef49b13b1e018259c7628bfc9f5c25799
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    volumes:
+      - ./gateway/litellm.yaml:/app/config.yaml:ro
+    environment:             # only what the gateway needs, from the same .env
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set it in .env (docs/s08/00_setup.md)}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set it in .env (docs/s08/00_setup.md)}
+      DATABASE_URL: postgresql://agent:${POSTGRES_PASSWORD}@postgres:5432/litellm
+      STORE_MODEL_IN_DB: "True"   # models, fallbacks and keys added in the UI are kept in Postgres
+    ports:
+      - "127.0.0.1:4000:4000"     # this machine only
+    profiles: [gateway]           # started only with: docker compose --profile gateway up -d
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   pgdata:

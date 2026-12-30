@@ -33,7 +33,8 @@ def test_model_is_a_pinned_snapshot():
 
 def test_prompt_comes_from_the_production_label():
     settings = Settings(_env_file=None, openai_api_key="k", tavily_api_key="k")
-    assert (settings.prompt_name, settings.prompt_label) == ("research-assistant", "production")
+    assert (settings.prompt_name, settings.prompt_label, settings.prompt_version) == ("research-assistant",
+                                                                                      "production", None)
 
 
 def test_incidents_are_refused_in_production():

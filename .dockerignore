@@ -16,3 +16,5 @@ tests/
 tests_live/
 .github/
 docs/
+evals/
+examples/

@@ -2,6 +2,7 @@
 
     uv run python examples/send_traffic.py [--api http://localhost:8000] [--repeat 3]
 Prints what a user could tell you about each run: the time, whether the answer has a source, and the request_id.
+Each run becomes a trace in Langfuse, in the environment of the server (compose.yaml: production).
 """
 import argparse
 import json

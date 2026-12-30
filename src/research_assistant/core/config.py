@@ -56,17 +56,27 @@ class Settings(BaseSettings):
     runs_per_user_per_day: int = 10        # a run is several model and search calls: this caps one user
     runs_per_day: int = 30                 # all users together (UTC day): 30 runs x ~3 searches stays near Tavily free 1,000/month
 
-    # ── Langfuse (new in Session 06): traces of the agent, and the prompt ──
+    # ── Langfuse (Session 06: traces and the prompt; Session 07: evaluation) ──
     # Empty keys: no tracing and no prompt (the tests). The service refuses to start without its prompt.
     langfuse_public_key: SecretStr = SecretStr("")
     langfuse_secret_key: SecretStr = SecretStr("")
     langfuse_base_url: str = "https://cloud.langfuse.com"  # EU region; US: https://us.cloud.langfuse.com
-    langfuse_tracing_environment: str = "development"      # the environment written on every trace and metric
-    # The service runs the prompt version that carries this label in Langfuse Prompt Management. Moving the label
-    # (promote, roll back) changes the prompt of the running service within PROMPT_CACHE_TTL_S.
+    # The environment of every trace and metric. Laptop: development; the deployed service: production (what the
+    # online evaluators score). Experiments are always recorded as sdk-experiment, so they never mix with production.
+    langfuse_tracing_environment: str = "development"
+    # Which version of the prompt this process runs: the one carrying this label in Langfuse Prompt Management.
+    # Moving the label (promote, roll back) changes the prompt of the running service within PROMPT_CACHE_TTL_S.
     prompt_name: str = "research-assistant"
     prompt_label: str = "production"
-    prompt_cache_ttl_s: int = 60  # the SDK serves the cached prompt and refreshes it in the background
+    prompt_version: int | None = None  # Session 07: the eval gate tests one exact version (overrides the label)
+    prompt_cache_ttl_s: int = 60      # the SDK serves the cached prompt and refreshes it in the background
+
+    # ── Session 08: cost and latency levers. Defaults = the Session 07 behaviour; change one, run an experiment ──
+    reasoning_effort: Literal["none", "low", "medium", "high", "xhigh"] | None = None  # None: the model's default
+    max_searches: int | None = None        # web_search calls allowed per run (ToolCallLimitMiddleware)
+    search_content_chars: int = 500        # characters kept from each search result (what the model reads)
+    openai_base_url: str | None = None     # an AI gateway in front of OpenAI, e.g. http://localhost:4000 (LiteLLM)
+    model_timeout_s: float | None = None   # give up on one model call after N s and retry it (None: SDK default, 600 s)
 
     # ── OpenTelemetry (new in Session 06) ──
     otel_exporter_otlp_endpoint: str = ""  # Compose: http://lgtm:4318. Empty: no metrics, logs or spans to Grafana

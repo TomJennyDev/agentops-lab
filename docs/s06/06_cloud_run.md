@@ -1,6 +1,6 @@
 # Optional · The same signals on Cloud Run
 
-> [← back to the README](../README.md)
+> [← back to the README](../../README.md)
 
 The `lgtm` image is for development. On Cloud Run, use what the platform already has: Cloud Logging for the JSON lines,
 Langfuse for the traces.

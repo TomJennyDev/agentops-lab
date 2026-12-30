@@ -27,7 +27,7 @@ def test_health_and_ready(client):
 
 
 def test_version_is_public_and_shows_the_commit(client, monkeypatch):
-    assert client.get("/version").json() == {"version": "0.6.0", "git_sha": None}  # no token needed
+    assert client.get("/version").json() == {"version": "0.8.0", "git_sha": None}  # no token needed
     monkeypatch.setenv("GIT_SHA", "a1b2c3d4e5f6")
     with TestClient(app) as c:  # the lifespan reads GIT_SHA once at start-up, like a new Cloud Run revision
         assert c.get("/version").json()["git_sha"] == "a1b2c3d4e5f6"
@@ -41,7 +41,8 @@ def test_ready_is_503_while_draining(client):
 
 def test_info_comes_from_the_release(client, alice):
     info = client.get("/v1/info", headers=alice).json()
-    assert info["version"] == "0.6.0" and info["model"].startswith("openai:")
+    assert info["version"] == "0.8.0" and info["model"].startswith("openai:")
+    assert info["prompt"] == "research-assistant v1"
     assert info["revision"] is None  # K_REVISION is set only on Cloud Run
     assert info["prompt"] == "research-assistant v1"
     assert info["git_sha"] is None  # GIT_SHA is set only by the deploy workflow
@@ -82,7 +83,9 @@ def test_run_streams_events_in_order(client, alice):
     events = sse_events(r.text)
     assert [e for e, _ in events] == ["metadata", "step", "tool_call", "step", "tool_result",
                                       "token", "token", "step", "done"]
+    assert events[0][1]["prompt"] == "research-assistant v1" and "trace_id" in events[0][1]
     done = events[-1][1]
+    assert done["tools"] == ["calculate"]  # stored on the trace for the evaluators
     assert done["answer"] == "It needs 4,800 kWh." and done["model_calls"] == 2 and done["input_tokens"] == 1100
     history = client.get(f"/v1/sessions/{session_id}", headers=alice).json()["messages"]
     assert [m["role"] for m in history] == ["user", "assistant"]

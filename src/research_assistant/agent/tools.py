@@ -1,10 +1,16 @@
-"""The agent's two tools: web search (Tavily) and a calculator."""
+"""The agent's two tools: web search (Tavily) and a calculator.
+
+Session 08: every Tavily call is also recorded in Langfuse as a `tavily-search` observation with its usage
+(search credits). Langfuse prices it with the model definition `tavily-search` (Project settings → Models), so the
+trace cost = model calls + searches, and the price lives in Langfuse, not in the code.
+"""
 import ast
 import logging
 import operator
 
 from langchain.tools import tool
 from langchain_core.tools import ToolException
+from langfuse import get_client
 from tavily import TavilyClient
 
 from research_assistant.agent.incidents import after_search, before_search
@@ -42,18 +48,25 @@ def calculate(expression: str) -> str:
 def web_search(query: str) -> list[dict]:
     """Search the web; return title, url and a short snippet of the best results."""
     settings = get_settings()
-    try:
-        before_search(settings.incident)  # Session 06, Challenge 5: does nothing unless INCIDENT is set
-        client = TavilyClient(api_key=settings.tavily_api_key.get_secret_value())
-        results = client.search(query, max_results=settings.max_search_results)["results"]
-        results = after_search(settings.incident, results)
-    except Exception as exc:  # quota, network, bad key: tell the model instead of crashing the run
-        logger.warning("web_search -> error %s", type(exc).__name__)
-        # Session 06: ToolException instead of a normal return value. The model still reads the text, but the
-        # ToolMessage now has status="error", so the trace, the log and the metric know that the call failed.
-        raise ToolException(f"search failed: {exc}") from exc
-    logger.info("web_search -> %d results", len(results))  # the query may quote the user: not logged
-    return [{"title": r["title"], "url": r["url"], "content": r["content"][:500]} for r in results]
+    # Session 08: Langfuse keeps a cost only on generation/embedding observations: a paid API call is recorded as one.
+    with get_client().start_as_current_observation(as_type="generation", name="tavily-search",
+                                                   model="tavily-search", input={"query": query}) as obs:
+        try:
+            before_search(settings.incident)  # Session 06, Challenge 5: does nothing unless INCIDENT is set
+            client = TavilyClient(api_key=settings.tavily_api_key.get_secret_value())
+            response = client.search(query, max_results=settings.max_search_results, include_usage=True)
+        except Exception as exc:  # quota, network, bad key: tell the model instead of crashing the run
+            logger.warning("web_search -> error %s", type(exc).__name__)
+            obs.update(level="ERROR", status_message=type(exc).__name__)
+            # Session 06: ToolException instead of a normal return value. The model still reads the text, but the
+            # ToolMessage now has status="error", so the trace, the log and the metric know that the call failed.
+            raise ToolException(f"search failed: {exc}") from exc
+        credits = response.get("usage", {}).get("credits", 1)
+        obs.update(output={"results": len(response["results"])}, usage_details={"search_credits": credits})
+    results = after_search(settings.incident, response["results"])
+    logger.info("web_search -> %d results, %s credit(s)", len(results), credits)  # the query may quote the user
+    n = settings.search_content_chars  # Session 08 lever: how much of each result the model reads
+    return [{"title": r["title"], "url": r["url"], "content": r["content"][:n]} for r in results]
 
 
 web_search.handle_tool_error = True  # ToolException -> ToolMessage(status="error"), the run goes on

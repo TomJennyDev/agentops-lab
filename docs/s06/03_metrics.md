@@ -1,6 +1,6 @@
 # Challenge 3 · From a number to a trace
 
-> ⏱ 10 min + 5 min live-code · [← back to the README](../README.md)
+> ⏱ 10 min + 5 min live-code · [← back to the README](../../README.md)
 
 ## 3.1 Fill the dashboard
 
@@ -32,7 +32,7 @@ Percentiles are estimated from histogram buckets: p95 = 4.9 s means "inside the 
 ## 3.3 The alert
 
 **Alerting → Alert rules → Tool calls are failing**: more than 20 % of the tool calls failed, for 2 minutes. It is a file,
-[`observability/alerts.yaml`](../observability/alerts.yaml), reviewed like code. You will see it fire in Challenge 5.
+[`observability/alerts.yaml`](../../observability/alerts.yaml), reviewed like code. You will see it fire in Challenge 5.
 
 ## Your turn
 
