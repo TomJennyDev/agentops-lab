@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelRequest, dynamic_prompt
+from langchain.agents.middleware import ModelRequest, ToolCallLimitMiddleware, dynamic_prompt
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, ToolMessage
 from langfuse import get_client
@@ -21,13 +21,13 @@ from research_assistant.core.config import Settings
 
 
 def load_prompt(settings: Settings) -> PromptClient:
-    """The prompt version that carries PROMPT_LABEL.
+    """The prompt version that carries PROMPT_LABEL (or exactly PROMPT_VERSION, for the eval gate).
 
     The SDK caches it for PROMPT_CACHE_TTL_S and refreshes it in the background, so this is cheap on every run.
     No fallback text: without the prompt the service must not answer (it would run an unknown version).
     """
-    return get_client().get_prompt(settings.prompt_name, label=settings.prompt_label,
-                                   cache_ttl_seconds=settings.prompt_cache_ttl_s)
+    by = {"version": settings.prompt_version} if settings.prompt_version else {"label": settings.prompt_label}
+    return get_client().get_prompt(settings.prompt_name, **by, cache_ttl_seconds=settings.prompt_cache_ttl_s)
 
 
 def prompt_label(prompt: PromptClient) -> str:
@@ -44,12 +44,20 @@ def system_prompt(request: ModelRequest) -> str:
     return request.runtime.context.system_prompt
 
 
-def build_agent(settings: Settings, checkpointer: BaseCheckpointSaver | None = None, model=None):
+def build_agent(settings: Settings, checkpointer: BaseCheckpointSaver | None = None, model=None,
+                tools: list | None = None):
     """With a checkpointer, the agent keeps each conversation under its thread_id (the API's session_id).
-    Session 05: tests pass a fake chat model; the tools, middleware and agent loop stay the real ones."""
+    Session 05: tests pass a fake chat model. Session 07: `tools` replaces the real tools (the eval gate replays
+    recorded search results). The middleware and agent loop stay the real ones."""
     if model is None:
-        model = init_chat_model(settings.model, api_key=settings.openai_api_key.get_secret_value())
-    return create_agent(model=model, tools=[web_search, calculate], middleware=[system_prompt, ToolTelemetry()],
+        model = init_chat_model(settings.model, api_key=settings.openai_api_key.get_secret_value(),
+                                base_url=settings.openai_base_url,          # Session 08: None = api.openai.com
+                                reasoning_effort=settings.reasoning_effort,  # Session 08: None = the model's default
+                                timeout=settings.model_timeout_s, max_retries=2)  # Session 08: a stalled call is retried
+    middleware = [system_prompt, ToolTelemetry()]  # Session 06: one log line and one metric point per tool call
+    if settings.max_searches:  # Session 08: extra searches are refused; the model answers with what it has
+        middleware.append(ToolCallLimitMiddleware(tool_name="web_search", run_limit=settings.max_searches))
+    return create_agent(model=model, tools=tools or [web_search, calculate], middleware=middleware,
                         context_schema=RunContext, checkpointer=checkpointer)
 
 

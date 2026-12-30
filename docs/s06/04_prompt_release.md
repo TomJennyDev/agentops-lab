@@ -1,6 +1,6 @@
 # Challenge 4 · Release a prompt, roll it back
 
-> ⏱ 7 min + 5 min live-code · [← back to the README](../README.md)
+> ⏱ 7 min + 5 min live-code · [← back to the README](../../README.md)
 
 The service asks Langfuse for the version that carries the label `production`. Versions never change; the label moves.
 

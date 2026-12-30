@@ -1,4 +1,4 @@
-"""The process's Langfuse client (Session 06): one trace per run, and the prompt.
+"""The process's Langfuse client: one trace per run, the prompt (Session 06), the evaluation scores (Session 07).
 
 Created once at start-up; later code calls `get_client()` and gets the same client. It adds a span processor to the
 TracerProvider of core/telemetry.py and exports only the agent's spans (its default filter), not the HTTP ones.

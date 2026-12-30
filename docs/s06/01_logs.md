@@ -1,6 +1,6 @@
 # Challenge 1 · Logs you can query
 
-> ⏱ 10 min + 5 min live-code · [← back to the README](../README.md)
+> ⏱ 10 min + 5 min live-code · [← back to the README](../../README.md)
 
 A user writes: "my answer was strange", and pastes the `request_id` shown by the app. Find everything about that run.
 

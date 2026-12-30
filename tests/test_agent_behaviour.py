@@ -44,7 +44,7 @@ def test_search_results_reach_the_model(monkeypatch):
         def __init__(self, api_key):
             pass
 
-        def search(self, query, max_results):
+        def search(self, query, max_results, **kwargs):  # Session 08: include_usage=True
             return {"results": [{"title": "Heat pump COP", "url": "https://example.org/cop", "content": "COP 3-4"}]}
 
     monkeypatch.setattr(tools, "TavilyClient", FakeTavily)
